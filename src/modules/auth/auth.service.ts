@@ -2,6 +2,7 @@ import { DataSource, Repository } from 'typeorm';
 
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import {
+  BadGatewayException,
   ConflictException,
   Injectable,
   UnauthorizedException,
@@ -20,6 +21,8 @@ import {
   EAdminNotification,
   NotificationHelper,
 } from 'src/common/notifications/notification.helper';
+import { AppConfig } from '../../common/config/configuration';
+import axios from 'axios';
 
 @Injectable()
 export class AuthService {
@@ -144,4 +147,27 @@ export class AuthService {
   // getAllUsers(): Promise<User[]> {
   //   return this.userRepository.find();
   // }
+
+  public async hitServer(): Promise<unknown> {
+    const url = AppConfig('HIT_SERVER');
+
+    if (!url) {
+      throw new BadGatewayException('HIT_SERVER is not set');
+    }
+
+    try {
+      const { data } = await axios.get<unknown>(String(url), {
+        headers: { 'x-source-service': 'hit-server' },
+        timeout: 5000,
+      });
+
+      return data;
+    } catch (error) {
+      const reason = axios.isAxiosError(error)
+        ? (error.response?.status ?? error.code ?? error.message)
+        : String(error);
+
+      throw new BadGatewayException(`Hit server failed: ${reason}`);
+    }
+  }
 }

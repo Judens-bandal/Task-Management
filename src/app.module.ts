@@ -17,7 +17,6 @@ import { JwtAuthGuard } from './common/gaurds/jwt-auth.guard';
 import { HealthModule } from './health/health.module';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { LoggingInterceptor } from './common/logging.interceptor';
-import { PassportModule } from '@nestjs/passport';
 import { ScheduleModule } from '@nestjs/schedule';
 import { ScheduleModule as AppScheduleModule } from './schedule/schedule.module';
 import { configValidationSchema } from './common/database/config.schema';
@@ -26,7 +25,9 @@ import { configValidationSchema } from './common/database/config.schema';
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
-      envFilePath: [`.env.stage.${process.env.STAGE}`],
+      envFilePath: process.env.STAGE
+        ? [`.env.stage.${process.env.STAGE}`, '.env']
+        : ['.env'],
       validationSchema: configValidationSchema,
       cache: true,
       expandVariables: true,
@@ -42,21 +43,8 @@ import { configValidationSchema } from './common/database/config.schema';
     TasksModule,
     HealthModule,
     AuthModule,
-    //   TasksModule,
-    //   // TypeOrmModule.forRoot({
-    //   //   type: 'mysql',
-    //   //   autoLoadEntities: true,
-    //   //   synchronize: true,
-    //   // }),
-    //   TypeOrmModule.forRootAsync({
-    // imports: [
-    //   ConfigModule,
     ThrottlerModule.forRoot({
       throttlers: [
-        // {
-        //   ttl: 10000,
-        //   limit: 5,
-        // },
         {
           name: 'short',
           ttl: 1000,
@@ -74,28 +62,10 @@ import { configValidationSchema } from './common/database/config.schema';
         },
       ],
     }),
-
     AppScheduleModule,
     ScheduleModule.forRoot(),
-    // ],
-    //     inject: [ConfigService],
-    //     useFactory: (configService: ConfigService) => ({
-    //       type: 'mysql',
-    //       autoLoadEntities: true,
-    //       synchronize: true,
-    //       host: configService.get('DB_HOST'),
-    //       port: configService.get('DB_PORT'),
-    //       username: configService.get('DB_USERNAME'),
-    //       password: configService.get('DB_PASSWORD'),
-    //       database: configService.get('DB_DATABASE'),
-    //       entities: [Task, User],
-    //     }),
-    //   }),
-    //   AuthModule,
-    //   HealthModule,
   ],
   providers: [
-    //Rate limiter....
     {
       provide: APP_GUARD,
       useClass: ThrottlerGuard,
@@ -112,7 +82,6 @@ import { configValidationSchema } from './common/database/config.schema';
       provide: APP_GUARD,
       useClass: ClaimsGuard,
     },
-    // logging
     {
       provide: APP_INTERCEPTOR,
       useClass: LoggingInterceptor,

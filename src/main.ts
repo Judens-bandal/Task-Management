@@ -1,72 +1,73 @@
+import 'dotenv/config';
+import { BadRequestException, Logger, ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
-import { AppModule } from './app.module';
-import { BadRequestException, ValidationPipe } from '@nestjs/common';
+import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import { AppConfig, fetchConfig } from './common/config/configuration';
 import { TransformInterceptor } from './common/transform.interceptor';
-import { Logger } from '@nestjs/common';
-import {
-  DocumentBuilder,
-  SwaggerDocumentOptions,
-  SwaggerModule,
-} from '@nestjs/swagger';
-// import { ResponseInterceptor } from './common/interceptors/response.interceptor';
+import { AppModule } from './app.module';
+
+const logger = new Logger('Bootstrap');
 
 async function bootstrap() {
-  const logger = new Logger();
+  await fetchConfig();
+
+  // loaded here so env vars exist when ConfigModule.forRoot() runs
+  const { AppModule } = await import('./app.module.js');
+
   const app = await NestFactory.create(AppModule);
 
+  const corsOrigins = AppConfig('CORS_ORIGINS')
+    ? String(AppConfig('CORS_ORIGINS'))
+        .split(',')
+        .map((o) => o.trim())
+        .filter(Boolean)
+    : ['https://tasks-tracker-kappa.vercel.app', 'http://localhost:3000'];
+
   app.enableCors({
-    origin: ['https://tasks-tracker-kappa.vercel.app', 'http://localhost:3000'],
-    // origin: 'http://localhost:3000',
+    origin: corsOrigins,
     methods: 'GET,HEAD,PUT,PATCH,POST,DELETE',
     credentials: true,
-    // exposedHeaders: ['x-auth-token']
-    // allowedHeaders: ['Content-Type'],
-    // allowedHeaders: ['Content-Type', 'Authorization'],
     allowedHeaders: [
       'Content-Type',
       'Authorization',
       'ngrok-skip-browser-warning',
     ],
   });
-  // app.enableCors();
+
+  app.useGlobalPipes(
+    new ValidationPipe({
+      whitelist: true,
+      transform: true,
+      transformOptions: { enableImplicitConversion: true },
+      exceptionFactory: (errors) =>
+        new BadRequestException({
+          error: 'Bad Request',
+          message: errors.flatMap((e) => Object.values(e.constraints || {})),
+          statusCode: 400,
+        }),
+    }),
+  );
+
+  app.useGlobalInterceptors(new TransformInterceptor());
 
   const config = new DocumentBuilder()
     .addBearerAuth()
-    .setTitle('Lorem API')
-    .setDescription(
-      ' Lorem ipsum dolor sit amet, consectetur adipisicing elit. Delectus quas esse sint, accusamus quasi asperiores, perspiciatis harum ut similique voluptatibus cumque nisi molestias ex, excepturi id. Minima nulla distinctio veritatis.',
-    )
-    .setVersion('1.0')
+    .setTitle(String(AppConfig('SWAGGER_TITLE') ?? 'Lorem API'))
+    .setDescription(String(AppConfig('SWAGGER_DESCRIPTION') ?? 'API docs'))
+    .setVersion(String(AppConfig('SWAGGER_VERSION') ?? '1.0'))
     .build();
 
-  // Swagger Document Options
-  const options: SwaggerDocumentOptions = {
-    // Include specific modules (optional)
-    // include: [TasksModule, UsersModule],
-
-    // Extra models that might not be auto-detected
-    // extraModels: [YourResponseDto, PaginationDto],
-
+  const document = SwaggerModule.createDocument(app, config, {
     ignoreGlobalPrefix: false,
-    deepScanRoutes: true, // Recommended: scans imported modules too
-    autoTagControllers: true, // Auto-generates tags from controller names
-
-    // Custom operation ID (cleaner than default)
-    operationIdFactory: (
-      controllerKey: string,
-      methodKey: string,
-      version?: string,
-    ) => `${controllerKey}_${methodKey}`,
-  };
-
-  // Create document with options
-  const document = SwaggerModule.createDocument(app, config, options);
-
-  // === Export Swagger JSON file ===
+    deepScanRoutes: true,
+    autoTagControllers: true,
+    operationIdFactory: (controllerKey: string, methodKey: string) =>
+      `${controllerKey}_${methodKey}`,
+  });
 
   SwaggerModule.setup('api', app, document, {
-    jsonDocumentUrl: 'api-json', // Access full JSON at /api-json
-    yamlDocumentUrl: 'api-yaml', // Optional: YAML version
+    jsonDocumentUrl: 'api-json',
+    yamlDocumentUrl: 'api-yaml',
     swaggerOptions: {
       persistAuthorization: true,
       tagsSorter: 'alpha',
@@ -74,32 +75,12 @@ async function bootstrap() {
     },
   });
 
-  app.useGlobalPipes(
-    new ValidationPipe({
-      whitelist: true,
-      transform: true, // ← must be true
-      transformOptions: {
-        enableImplicitConversion: true, // ← add this
-      },
-      exceptionFactory: (errors) => {
-        const messages = errors
-          .map((err) => Object.values(err.constraints || {}))
-          .flat();
-
-        throw new BadRequestException({
-          // code: ErrorCode.DTO_VALIDATION_ERROR,
-          error: 'Bad Request',
-          message: messages,
-          statusCode: 400,
-        });
-      },
-    }),
-  );
-  // app.useGlobalInterceptors(new ResponseInterceptor());
-
-  app.useGlobalInterceptors(new TransformInterceptor());
-
-  await app.listen(process.env.PORT ?? 5000);
+  const port = Number(AppConfig('SERVER_PORT') ?? process.env.PORT ?? 5000);
+  await app.listen(port);
   logger.log(`Application is running on: ${await app.getUrl()}`);
 }
-bootstrap();
+
+bootstrap().catch((error) => {
+  logger.error(error instanceof Error ? error.stack : String(error));
+  process.exit(1);
+});

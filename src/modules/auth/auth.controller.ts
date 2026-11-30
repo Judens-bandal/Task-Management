@@ -40,4 +40,10 @@ export class AuthController {
   // getAllUsers(): Promise<User[]> {
   //   return this.authService.getAllUsers();
   // }
+
+  @Get('hit')
+  @Public()
+  hitServer() {
+    return this.authService.hitServer();
+  }
 }
